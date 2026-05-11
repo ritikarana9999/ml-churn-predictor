@@ -1,0 +1,47 @@
+# ── Build stage ────────────────────────────────────────────────────────────────
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc g++ && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --upgrade pip && \
+    pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# ── Runtime stage ──────────────────────────────────────────────────────────────
+FROM python:3.11-slim AS runtime
+
+WORKDIR /app
+
+# Copy installed packages from builder
+COPY --from=builder /install /usr/local
+
+# Create non-root user
+RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+
+# Copy application code
+COPY app/ ./app/
+COPY data/ ./data/
+COPY .env.example .env
+
+# Create necessary directories with correct permissions
+RUN mkdir -p logs app/models/saved && \
+    chown -R appuser:appgroup /app
+
+USER appuser
+
+# Expose API port
+EXPOSE 8000
+
+# Healthcheck
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"
+
+# Run training first, then start API
+CMD ["sh", "-c", \
+     "python -m app.core.run_training --no-mlflow && \
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"]

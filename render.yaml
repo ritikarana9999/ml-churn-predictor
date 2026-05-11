@@ -1,0 +1,32 @@
+services:
+  # FastAPI ML API
+  - type: web
+    name: ml-churn-api
+    env: python
+    region: singapore
+    plan: free
+    buildCommand: "pip install -r requirements.txt && python -m app.core.run_training --no-mlflow"
+    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: MLFLOW_TRACKING_URI
+        value: http://localhost:5000
+    healthCheckPath: /api/v1/health
+
+  # Streamlit Frontend
+  - type: web
+    name: ml-churn-frontend
+    env: python
+    region: singapore
+    plan: free
+    buildCommand: "pip install streamlit requests"
+    startCommand: "streamlit run streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true"
+    envVars:
+      - key: API_BASE_URL
+        fromService:
+          name: ml-churn-api
+          type: web
+          property: host
